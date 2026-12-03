@@ -1,0 +1,111 @@
+# =====================================================================
+# AI TRADING DESK — Master Configuration
+# All risk numbers are CONSERVATIVE by design. The desk's first job is
+# to not lose money; the second job is to compound small edges.
+# =====================================================================
+
+environment: paper            # paper | live  (live requires allow_live: true below)
+allow_live: false             # hard kill-switch for real-money trading
+
+# ---------------------------------------------------------------------
+# Universe: broad-market ETFs the desk trades
+# ---------------------------------------------------------------------
+universe:
+  - { symbol: SPY, name: "S&P 500",              sector: broad }
+  - { symbol: QQQ, name: "Nasdaq 100",           sector: tech }
+  - { symbol: IWM, name: "Russell 2000",         sector: smallcap }
+  - { symbol: DIA, name: "Dow 30",               sector: value }
+  - { symbol: XLF, name: "Financials",           sector: financials }
+  - { symbol: XLE, name: "Energy",               sector: energy }
+  - { symbol: GLD, name: "Gold",                 sector: commodity }
+  - { symbol: TLT, name: "20yr Treasury",        sector: rates }
+
+# Intraday execution timeframe + daily context timeframe
+timeframe_intraday: 5Min
+timeframe_daily: 1Day
+history_bars_daily: 400       # bars pulled for daily analysis
+history_bars_intraday: 1200   # ~2.5 sessions of 5-min bars
+
+# ---------------------------------------------------------------------
+# Loop cadence (seconds)
+# ---------------------------------------------------------------------
+scan_interval_sec: 300        # full signal scan every 5 minutes
+monitor_interval_sec: 20      # position monitor / stop manager every 20s
+regime_interval_sec: 3600     # regime committee hourly
+report_interval_sec: 3600     # journal rollup hourly
+
+market_open_hour: 9           # ET — outside these hours desk only monitors/manages
+market_open_minute: 30
+market_close_hour: 15
+market_close_minute: 55
+pre_trade_last_entry_hour: 15 # no NEW entries after 15:00 ET (avoid overnight surprise on intraday setups)
+
+# ---------------------------------------------------------------------
+# Capital & Position Sizing  (risk-budget model, NOT fixed %)
+# ---------------------------------------------------------------------
+portfolio:
+  max_equity_exposure_pct: 0.85   # never fully invested; keep cash buffer
+  cash_reserve_pct: 0.15
+  max_positions: 6                # concentration cap
+  max_position_weight_pct: 0.25   # any single symbol <= 25% of equity
+  per_trade_risk_pct: 0.005       # risk 0.50% of equity per trade (billionaire-grade restraint)
+  per_trade_risk_pct_max: 0.010   # absolute ceiling even if model wants more
+  min_order_notional_usd: 500     # skip dust orders
+  fractional_shares: true
+
+# ---------------------------------------------------------------------
+# Risk Management (the Shield agent enforces ALL of these)
+# ---------------------------------------------------------------------
+risk:
+  atr_stop_mult: 2.5              # initial stop = entry -/+ ATR(14)*mult
+  trail_atr_mult: 3.0             # chandelier trailing stop width
+  breakeven_atr_gain: 1.0         # move stop to BE after +1R... actually after 1.0*ATR*mult profit
+  take_profit_rr: 2.0             # default reward:risk target (scaled by regime/confidence)
+  time_stop_days: 7               # close stale winners/losers after N trading days
+  max_daily_loss_pct: 0.02        # -2% day => halt new entries until tomorrow
+  max_weekly_loss_pct: 0.04       # -4% week => halt entries, managers only
+  max_drawdown_halt_pct: 0.10     # -10% peak-to-trough => full de-risk, flat & review
+  max_portfolio_heat_pct: 0.06    # sum of open-trade risk <= 6% of equity
+  max_correlated_positions: 3     # e.g. SPY/QQQ/DIA count as one cluster (see clusters below)
+  max_orders_per_day_per_symbol: 4
+  min_liquidity_avg_dollar_vol_usd: 50_000_000   # >= $50M/day traded value
+  spread_max_pct: 0.0015          # reject fills if quoted spread > 0.15% of price
+  slippage_buffer_pct: 0.0005     # assumed slippage in expectancy math
+  commission_assumed_pct: 0.0     # Alpaca free for ETFs, kept explicit anyway
+  PDT_guard: true                 # if equity < $25k, behave like a swing book (no same-day round trips)
+  overnight_hold_allowed: true    # strategy is primarily swing; intraday exits allowed
+  clusters:                       # symbols counted together for correlation caps
+    - [SPY, QQQ, DIA]
+    - [IWM]
+    - [XLF]
+    - [XLE]
+    - [GLD]
+    - [TLT]
+
+# ---------------------------------------------------------------------
+# Signal Engine thresholds
+# ---------------------------------------------------------------------
+strategy:
+  min_composite_score: 0.55       # 0..1 confidence needed to fire an order ticket
+  weights:                        # ensemble weights (sum == 1.0)
+    trend_following: 0.30
+    mean_reversion: 0.20
+    momentum_rotation: 0.20
+    breakout: 0.15
+    volatility_regime: 0.15
+  adx_trend_min: 22               # ADX(14) above this = trending enough for trend/breakout systems
+  bb_zscore_entry: -1.6           # mean-reversion long trigger (daily)
+  rsi_oversold: 32
+  rsi_overbought: 68
+  breakout_lookback: 20           # Donchian channel length
+  vol_spike_confirm: 1.3          # breakout needs volume >= 1.3x 20-day average
+  rotation_top_n: 3               # relative-strength leaders eligible for momentum longs
+  vix_proxy_levels:               # realized-vol regime thresholds (annualized 20d vol of SPY)
+    low: 0.14
+    high: 0.26
+
+# ---------------------------------------------------------------------
+# Journal / persistence
+# ---------------------------------------------------------------------
+journal_dir: journal              # CSV + JSON audit trail (every decision logged)
+log_level: INFO

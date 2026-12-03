@@ -1,0 +1,5 @@
+alpaca-py>=0.38.0
+pandas>=2.0
+numpy>=1.26
+requests>=2.31
+PyYAML>=6.0
